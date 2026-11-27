@@ -8,6 +8,7 @@ import { polyArea, dist, wallPath, pathLen } from './store.js';
 import { UNITS, getUnit, setUnit, unitName, onUnitChange, fmtLen, fmtInput, parseLen, fmtArea } from './units.js';
 
 const ICONS = {
+  share: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>', home: '<path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/>',
   file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>', save: '<path d="M5 3h11l3 3v15H5zM8 3v6h7V3M8 21v-7h8v7"/>',
   undo: '<path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3"/>', redo: '<path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>', camera: '<path d="M4 8h3l2-3h6l2 3h3v12H4z"/><circle cx="12" cy="13" r="4"/>',
@@ -29,7 +30,7 @@ const ICONS = {
 };
 export const icon = n => `<svg viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
 
-function h(tag, props = {}, ...kids) {
+export function h(tag, props = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(props)) {
     if (v == null || v === false) continue;
@@ -65,8 +66,8 @@ export class UI {
     onUnitChange(() => { plan.dirty = true; this.renderProps(); });
     view3d.onWalkChange = (on, which) => {
       const hint = $('#walk-hint'); hint.hidden = !on;
-      hint.innerHTML = which === 'player' ? 'Player: <b>W A S D</b> move · drag to turn the camera · wheel zoom · <b>Space</b> jump · <b>E</b> use door / light / fan (or click it) · <b>Shift</b> run · <b>Esc</b> exit'
-        : 'Walk mode: <b>W A S D</b> move · drag to look · <b>E</b> use · <b>Shift</b> run · <b>Esc</b> exit';
+      hint.innerHTML = which === 'player' ? 'Third person: <b>W A S D</b> move · drag turns camera · wheel zoom · <b>V</b> first person · <b>Space</b> jump · <b>E</b> use door / light / fan · <b>Shift</b> run · <b>Esc</b> exit'
+        : 'First person: <b>W A S D</b> move · drag to look · wheel zooms · <b>V</b> third person · <b>Space</b> jump · <b>E</b> use · <b>Shift</b> run · <b>Esc</b> exit';
       this.touch.show(on); this.syncView();
     };
     view3d.onToast = m => this.toast(m); plan.hooks.onToast = m => this.toast(m);
@@ -151,6 +152,7 @@ export class UI {
   }
 
   setPreview(on) {
+    if (!on && this.store.readonly) return this.toast('View-only project – ask the owner for edit access');
     const st = this.store; st.preview = !!on; st.select(null);
     if (on) { this.plan.setTool('select'); this.plan.draft = null; }
     document.body.classList.toggle('preview', !!on);
@@ -165,7 +167,7 @@ export class UI {
     switch (a) {
       case 'new': return this.confirm('Start a new project?', 'Your current design will be replaced. You can undo this with Ctrl+Z.', () => { loadTemplate(st, 'empty'); });
       case 'open': return $('#file-input').click();
-      case 'save': return this.toast(st.saveLocal() ? 'Saved in this browser' : 'Could not save (storage unavailable)');
+      case 'save': if (this.home) return this.home.saveDialog(); return this.toast(st.saveLocal() ? 'Saved in this browser' : 'Could not save (storage unavailable)');
       case 'export-html': return buildStandaloneHTML(st.exportJSON()).then(t => { this.download('roomcraft-' + new Date().toISOString().slice(0, 10) + '.html', URL.createObjectURL(new Blob([t], { type: 'text/html' }))); this.toast('Saved as web page – open it in any browser, or import it here with Open'); }).catch(err => this.toast('Could not export: ' + err.message));
       case 'export-json': return this.download('roomcraft-project.json', 'data:application/json;charset=utf-8,' + encodeURIComponent(st.exportJSON()));
       case 'export-3d': { const wasHidden = this.mode === '2d'; if (wasHidden) return this.toast('Switch to a 3D view to render'); return this.download('roomcraft-render.png', this.view3d.screenshot()); }

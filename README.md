@@ -79,3 +79,6 @@ Models are centred on x/z with the base at y = 0 and the *front* facing `+z`. To
 - **Lights & fans:** double-click (or tap in Preview) to switch on / off; fans spin, lights glow. Tick **Night** in the 3D bar to see them light the room.
 - **Outside** is grass by default (change it in the 3D bar). Ceiling can be shown in any 3D view.
 - **Phones (landscape):** one pane at a time (2D or 3D); Furniture / Properties open as drawers; on-screen joystick, Jump, Run and Use buttons in Walk / Player view.
+
+## Accounts, cloud projects & sharing
+Opening the app shows a **home screen**: *Create new project*, *Your projects* and *Shared with me*. Sign in with Google to save projects to the shared OneDB Supabase project (autosaved, in its own `interiordesigner` schema) and share them by e-mail (view or edit). Setup steps: `supabase/SETUP.md`; keys are already in `js/config.js`. Without keys the app still works and saves one draft in the browser.

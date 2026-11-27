@@ -328,7 +328,7 @@ export class Store {
     this.saveTimer = setTimeout(() => this.saveLocal(), 400);
   }
   saveLocal() {
-    if (window.__RC_VIEWER) return false;
+    if (window.__RC_VIEWER || this.noLocal) return false;
     try { localStorage.setItem(KEY, JSON.stringify(this.data)); return true; } catch { return false; }
   }
   loadLocal() {

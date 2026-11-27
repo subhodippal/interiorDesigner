@@ -17,7 +17,9 @@
 <body>
 <header id="topbar">
   <button class="tb-btn drawer-btn" id="btn-side" title="Furniture & finishes"><i data-i="sofa"></i></button>
-  <div class="logo"><svg viewBox="0 0 24 24" width="26" height="26"><rect width="24" height="24" rx="6" fill="#2d8cff"/><path d="M5 11l7-6 7 6v8H5z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><span>ROOMCRAFT</span></div>
+  <div class="logo" title="All projects" style="cursor:pointer"><svg viewBox="0 0 24 24" width="26" height="26"><rect width="24" height="24" rx="6" fill="#2d8cff"/><path d="M5 11l7-6 7 6v8H5z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><span>ROOMCRAFT</span></div>
+  <input id="proj-name" type="text" maxlength="60" spellcheck="false" title="Project name">
+  <span id="cloud-state"></span>
   <div class="tb-center">
     <div class="menu" id="menu-file"><button class="tb-btn" data-menu="file"><i data-i="file"></i><span>File</span></button>
       <div class="menu-pop">
@@ -40,6 +42,7 @@
     <button class="tb-btn" data-act="export-3d"><i data-i="camera"></i><span>Render</span></button>
   </div>
   <div class="tb-right">
+    <button class="tb-btn" id="btn-share" hidden title="Share this project"><i data-i="share"></i><span>Share</span></button>
     <button class="tb-btn drawer-btn" id="btn-props" title="Properties of the selected item"><i data-i="paint"></i></button>
     <button class="tb-btn" data-act="preview" id="btn-preview" title="Preview mode – view only, nothing can be moved"><i data-i="eye"></i><span>Preview</span></button>
     <div class="viewswitch" id="viewswitch">
@@ -47,6 +50,7 @@
     </div>
     <label class="unit-pick" title="Measurement units">Units <select id="unit-select"></select></label>
     <span id="saved-hint" class="hint"></span>
+    <div class="menu" id="menu-acct"><button class="tb-btn" data-menu="acct" id="acct-btn" title="Account"></button><div class="menu-pop acct-pop" id="acct-pop"></div></div>
     <button class="tb-btn" data-act="help"><i data-i="help"></i><span>Help</span></button>
   </div>
 </header>
@@ -89,8 +93,8 @@
       <div class="bar bar-tl" id="bar3d">
         <button data-view="orbit" class="on"><i data-i="orbit"></i>Orbit</button>
         <button data-view="top"><i data-i="top"></i>Top</button>
-        <button data-view="walk"><i data-i="walk"></i>Walk</button>
-        <button data-view="player" title="Third-person player, like Minecraft"><i data-i="walk"></i>Player</button>
+        <button data-view="walk" title="First-person view (V toggles)"><i data-i="walk"></i>FPS</button>
+        <button data-view="player" title="Third-person view (V toggles)"><i data-i="walk"></i>TPS</button>
         <button id="opts-btn" title="More view options">⚙</button>
         <span class="opts"><span class="sep"></span>
         <label class="sel">Walls
@@ -106,13 +110,14 @@
       <div class="bar bar-bl" id="walk-hint" hidden></div>
       <div id="touch-ctl" hidden>
         <div id="joy"><div id="joy-knob"></div></div>
-        <div class="tc-btns"><button id="tc-act">Use</button><button id="tc-jump">Jump</button><button id="tc-run">Run</button></div>
+        <div class="tc-btns"><button id="tc-act">Use</button><button id="tc-view">FPS / TPS</button><button id="tc-run">Run</button></div>
       </div>
     </section>
   </main>
   <aside id="props"></aside>
 </div>
 <button id="exit-preview" hidden>👁 Preview mode – view only &nbsp;·&nbsp; <b>Exit</b></button>
+<div id="home" hidden></div>
 <div id="toast"></div>
 <div id="rotate-hint"><div>📱 <b>Rotate your phone to landscape</b><br>RoomCraft works best sideways.<br><button id="rotate-ok">Continue anyway</button></div></div>
 <div id="modal" hidden></div>

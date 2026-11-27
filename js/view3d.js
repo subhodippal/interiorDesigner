@@ -106,8 +106,11 @@ export class View3D {
     this.scene.background = new THREE.Color('#cfe3f3');
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.05, 400);
     this.controls = new OrbitControls(this.camera, r.domElement);
-    this.controls.enableDamping = true; this.controls.dampingFactor = 0.08;
-    this.controls.maxPolarAngle = Math.PI / 2 - 0.02; this.controls.minDistance = 1.5; this.controls.maxDistance = 120;
+    const oc = this.controls;
+    oc.enableDamping = true; oc.dampingFactor = 0.07;              // glide after letting go
+    oc.rotateSpeed = 0.75; oc.zoomSpeed = 0.9; oc.panSpeed = 0.9;
+    oc.screenSpacePanning = true; oc.zoomToCursor = true;          // wheel / pinch zooms toward what you point at
+    oc.maxPolarAngle = Math.PI / 2 - 0.02; oc.minDistance = 0.5; oc.maxDistance = 90;
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x9aa3ad, 1.05); this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff4e0, 1.9);
@@ -257,9 +260,8 @@ export class View3D {
     this.controls.update(); this.mode = 'orbit';
   }
   setView(v) {
-    if (v === 'player') return this.enterPlayer();
+    if (v === 'player' || v === 'walk') return this.player.on ? this.setFps(v === 'walk') : this.enterPlayer(v === 'walk');
     if (this.player.on) this.exitPlayer();
-    if (v === 'walk') return this.enterWalk();
     if (this.walk.on) this.exitWalk();
     const c = this.bounds = this.computeBounds();
     this.camera.fov = 45; this.camera.updateProjectionMatrix();
@@ -297,8 +299,19 @@ export class View3D {
   setCeiling(on) { this.showCeiling = on; this.ceilings.visible = on; }
   setShadows(on) { this.renderer.shadowMap.enabled = on; this.sun.castShadow = on; this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); }
 
-  keyDown(e) { this.walk.keys.add(e.key.toLowerCase()); }
-  keyUp(e) { this.walk.keys.delete(e.key.toLowerCase()); }
+  // keys are tracked by physical position (works on any keyboard layout, and Shift never "sticks" a letter)
+  keyName(e) { return e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.code.startsWith('Arrow') ? e.code.toLowerCase() : e.code.startsWith('Shift') ? 'shift' : e.key.toLowerCase(); }
+  keyDown(e) { this.walk.keys.add(this.keyName(e)); }
+  keyUp(e) { this.walk.keys.delete(this.keyName(e)); }
+  /** Fly the orbit camera smoothly to a close-up of one piece of furniture. */
+  focusItem(id) {
+    const rec = this.itemMap.get(id); if (!rec || this.walk.on || this.player.on) return;
+    const box = new THREE.Box3().setFromObject(rec.group), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+    const dir = this.camera.position.clone().sub(c); if (dir.lengthSq() < 1e-4) dir.set(1, 0.6, 1);
+    dir.y = Math.max(dir.y, dir.length() * 0.3); dir.normalize();
+    const dist = Math.max(1.1, Math.min(14, (size.length() / 2) / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * 1.3));
+    this.fly = { t: 0, dur: 0.75, fromT: this.controls.target.clone(), toT: c, fromP: this.camera.position.clone(), toP: c.clone().addScaledVector(dir, dist) };
+  }
 
   // ---------- picking & dragging ----------
   ndc(e) {
@@ -324,8 +337,15 @@ export class View3D {
   bindPointer() {
     const el = this.renderer.domElement;
     this.ptrs = new Map(); this.lastTap = { t: 0, x: 0, y: 0 };
-    el.addEventListener('wheel', e => { if (this.player.on) { e.preventDefault(); this.player.dist = Math.max(1.6, Math.min(18, this.player.dist * Math.exp(e.deltaY * 0.001))); } }, { passive: false });
+    this.zoomPlayer = k => { const p = this.player; if (p.fps) p.fov = Math.max(22, Math.min(95, p.fov * k)); else p.dist = Math.max(1.4, Math.min(16, p.dist * k)); };
+    el.addEventListener('wheel', () => { this.fly = null; }, { passive: true });
+    el.addEventListener('wheel', e => { if (this.player.on) { e.preventDefault(); this.zoomPlayer(Math.exp(e.deltaY * 0.001)); } }, { passive: false });
+    el.addEventListener('dblclick', e => {                          // double-click a piece of furniture: fly in for a close look
+      if (this.walk.on || this.player.on || this.store.preview) return;
+      const hit = this.pick(e); if (hit && hit.kind === 'item') this.focusItem(hit.id);
+    });
     el.addEventListener('pointerdown', e => {
+      this.fly = null;                                               // grabbing the view cancels a camera flight
       if (e.button !== 0) return;
       this.down = { x: e.clientX, y: e.clientY };
       this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -343,10 +363,11 @@ export class View3D {
       if (this.ptrs.has(e.pointerId)) this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (this.player.on && this.ptrs.size >= 2) {
         const [a, b] = [...this.ptrs.values()], dd = Math.hypot(a.x - b.x, a.y - b.y);
-        if (this.pinch) this.player.dist = Math.max(1.6, Math.min(18, this.player.dist * (this.pinch / dd))); this.pinch = dd; this.look = null; return;
+        if (this.pinch) this.zoomPlayer(this.pinch / dd); this.pinch = dd; this.look = null; return;
       }
       if (this.look && this.player.on) {
-        const p = this.player; p.yaw -= (e.clientX - this.look.x) * 0.005; p.pitch = Math.max(0.05, Math.min(1.35, p.pitch + (e.clientY - this.look.y) * 0.004));
+        const p = this.player; p.yaw -= (e.clientX - this.look.x) * 0.005;
+        if (p.fps) p.lp = Math.max(-1.3, Math.min(1.3, p.lp - (e.clientY - this.look.y) * 0.004)); else p.pitch = Math.max(0.05, Math.min(1.35, p.pitch + (e.clientY - this.look.y) * 0.004));
         this.look = { x: e.clientX, y: e.clientY }; return;
       }
       if (this.look) {
@@ -393,7 +414,7 @@ export class View3D {
       let target = 1;
       if (mode === 'hidden') target = 0;
       else if (mode === 'transparent') target = 0.18;
-      else if (mode === 'auto' && this.player.on) { target = this.wallBlocks(r) ? 0.1 : 1; }
+      else if (mode === 'auto' && this.player.on) { target = !this.player.fps && this.wallBlocks(r) ? 0.1 : 1; }
       else if (mode === 'auto' && elev < 1.2) {
         if ((cam.x - r.mid.x) * r.n.x + (cam.z - r.mid.y) * r.n.y > 0) target = 0.1;
       }
@@ -435,7 +456,16 @@ export class View3D {
     requestAnimationFrame(() => this.loop());
     if (!this.active || !this.host.clientWidth) return;
     const dt = Math.min(this.clock.getDelta(), 0.1);
-    if (this.walk.on) this.updateWalk(dt); else if (this.player.on) this.updatePlayer(dt); else this.controls.update();
+    if (this.walk.on) this.updateWalk(dt); else if (this.player.on) this.updatePlayer(dt);
+    else {
+      const f = this.fly;
+      if (f) {                                                       // eased camera flight to the focused item
+        f.t = Math.min(1, f.t + dt / f.dur); const k = 1 - Math.pow(1 - f.t, 3);
+        this.controls.target.lerpVectors(f.fromT, f.toT, k); this.camera.position.lerpVectors(f.fromP, f.toP, k);
+        if (f.t >= 1) this.fly = null;
+      }
+      this.controls.update();
+    }
     this.updateWalls(dt); this.animateOpenings(dt); this.updatePower(dt);
     if (this.selHelper.visible && this.selObj) this.selHelper.setFromObject(this.selObj);
     this.renderer.render(this.scene, this.camera);

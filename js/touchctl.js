@@ -17,8 +17,8 @@ export class TouchControls {
     this.joy.addEventListener('pointermove', e => { if (e.pointerId === id) set(e.clientX - cx, e.clientY - cy); });
     this.joy.addEventListener('pointerup', end); this.joy.addEventListener('pointercancel', end);
     const btn = (sel, fn) => root.querySelector(sel).addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); fn(e.currentTarget); });
-    btn('#tc-jump', () => view3d.jump());
     btn('#tc-act', () => view3d.actNearest());
+    btn('#tc-view', () => { view3d.toggleFps(); if (view3d.onWalkChange) view3d.syncUi && view3d.syncUi(); });
     btn('#tc-run', b => { view3d.run = !view3d.run; b.classList.toggle('on', view3d.run); });
   }
   show(on) { this.root.hidden = !on; if (!on) { this.v.joy.x = this.v.joy.y = 0; this.knob.style.transform = ''; } }

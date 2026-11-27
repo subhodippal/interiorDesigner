@@ -12,7 +12,7 @@ export function installPlayer(V) {
   const P = V.prototype;
 
   P.initPlayer = function () {
-    this.player = { on: false, x: 0, z: 0, y: 0, vy: 0, face: 0, yaw: 0, pitch: 0.42, dist: 4.8, walkT: 0, amp: 0, mesh: null, saved: null };
+    this.player = { on: false, fps: false, x: 0, z: 0, y: 0, vy: 0, face: 0, yaw: 0, pitch: 0.42, lp: 0, fov: 75, dist: 4.8, walkT: 0, amp: 0, mesh: null, saved: null };
     this.joy = { x: 0, y: 0 }; this.run = false; this.col = []; this.night = false; this.lightT = 1; this._outside = null;
     this.pool = [];
     for (let i = 0; i < 6; i++) { const l = new THREE.PointLight(0xffe2b0, 0, 9, 2); l.position.set(0, -50, 0); this.scene.add(l); this.pool.push(l); }
@@ -85,17 +85,18 @@ export function installPlayer(V) {
     }
   };
   P.collide = function (x, z, r) {
-    const st = this.store;
-    for (let it = 0; it < 3; it++) {
+    const st = this.store; let ok = false;
+    for (let it = 0; it < 6; it++) {
+      let pushed = false;
       for (const s of this.col) {
         const dx = s.b.x - s.a.x, dz = s.b.y - s.a.y, L2 = dx * dx + dz * dz; if (L2 < 1e-9) continue;
         const t = Math.max(0, Math.min(1, ((x - s.a.x) * dx + (z - s.a.y) * dz) / L2)), px = s.a.x + dx * t, pz = s.a.y + dz * t;
         let ex = x - px, ez = z - pz; const d = Math.hypot(ex, ez), R = s.half + r;
-        if (d >= R) continue;
+        if (d >= R - 1e-4) continue;
         if (s.ops) { let pass = false; for (const o of s.ops) if (o.door && Math.abs(t * s.L - o.c) < o.hw) { const od = st.get('opening', o.id); if (od && (od.open || 0) > 0.5) pass = true; } if (pass) continue; }
         const Ls = Math.sqrt(L2);
         if (d < 1e-6) { ex = -dz / Ls; ez = dx / Ls; } else { ex /= d; ez /= d; }
-        x = px + ex * R; z = pz + ez * R;
+        x = px + ex * R; z = pz + ez * R; pushed = true;
       }
       for (const m of st.data.items) {
         const def = getDef(m.type); if (!def || def.ceiling || (m.elev || 0) > 0.35 || m.h < 0.4 || m.tilt || m.roll) continue;
@@ -103,14 +104,27 @@ export function installPlayer(V) {
         if (Math.abs(dx) > m.w + m.d + 1 || Math.abs(dz) > m.w + m.d + 1) continue;
         const lx = dx * c + dz * s2, lz = -dx * s2 + dz * c, hw = m.w / 2, hd = m.d / 2;
         const cx = Math.max(-hw, Math.min(hw, lx)), cz = Math.max(-hd, Math.min(hd, lz));
-        let ex = lx - cx, ez = lz - cz; const d = Math.hypot(ex, ez); if (d >= r) continue;
+        let ex = lx - cx, ez = lz - cz; const d = Math.hypot(ex, ez); if (d >= r - 1e-4) continue;
         let nx, nz;
         if (d < 1e-6) { if (hw - Math.abs(lx) < hd - Math.abs(lz)) { nx = Math.sign(lx || 1) * (hw + r); nz = lz; } else { nx = lx; nz = Math.sign(lz || 1) * (hd + r); } }
         else { nx = cx + (ex / d) * r; nz = cz + (ez / d) * r; }
-        x = m.x + nx * c - nz * s2; z = m.y + nx * s2 + nz * c;
+        x = m.x + nx * c - nz * s2; z = m.y + nx * s2 + nz * c; pushed = true;
       }
+      if (!pushed) { ok = true; break; }
     }
-    return { x, z };
+    return { x, z, ok };       // ok: nothing is overlapping any more
+  };
+  /** Move the player by (dx, dz) in small steps; slide along walls and furniture, never get wedged in a corner. */
+  P.stepMove = function (dx, dz) {
+    const p = this.player, r = 0.18, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.05)), sx = dx / n, sz = dz / n;
+    for (let i = 0; i < n; i++) {
+      let q = this.collide(p.x + sx, p.z + sz, r);
+      if (!q.ok) {                                         // squeezed into a corner: try each axis on its own, else stay put
+        const qx = this.collide(p.x + sx, p.z, r);
+        if (qx.ok) q = qx; else { const qz = this.collide(p.x, p.z + sz, r); q = qz.ok ? qz : { x: p.x, z: p.z }; }
+      }
+      p.x = q.x; p.z = q.z;
+    }
   };
 
   // ---------------- interaction ----------------
@@ -134,7 +148,7 @@ export function installPlayer(V) {
     if (!best) return this.say('Nothing to use nearby');
     this.say(this.store.interact(best.kind, best.id));
   };
-  P.jump = function () { const p = this.player; if (p.on && p.y <= 0.001) p.vy = 4.3; };
+  P.jump = function () {};     // no jumping
 
   // ---------------- the player ----------------
   P.buildPlayer = function () {
@@ -148,18 +162,24 @@ export function installPlayer(V) {
     bx(0.07, 0.07, 0.02, '#fff', -0.1, 1.42, 0.205); bx(0.07, 0.07, 0.02, '#fff', 0.1, 1.42, 0.205);
     bx(0.04, 0.05, 0.02, '#35508a', -0.1, 1.42, 0.214); bx(0.04, 0.05, 0.02, '#35508a', 0.1, 1.42, 0.214);
     bx(0.12, 0.03, 0.02, '#a0604a', 0, 1.3, 0.205);
-    g.scale.setScalar(1.06); g.visible = false; return g;
+    g.scale.setScalar(0.72); g.visible = false; return g;
   };
-  P.enterPlayer = function () {
+  P.enterPlayer = function (fps) {
     if (this.player.on) return;
     this.exitWalk(); const p = this.player;
     p.saved = { pos: this.camera.position.clone(), target: this.controls.target.clone() };
     if (!p.mesh) { p.mesh = this.buildPlayer(); this.scene.add(p.mesh); }
     this.spawnPlayer();
-    p.on = true; p.mesh.visible = true; this.controls.enabled = false; this.selHelper.visible = false;
-    this.camera.fov = 78; this.camera.updateProjectionMatrix(); this.mode = 'player'; this.lightT = 1;
-    this.updatePlayer(0.016); this.onWalkChange && this.onWalkChange(true, 'player');
+    p.on = true; p.fps = !!fps; p.mesh.visible = !p.fps; this.controls.enabled = false; this.selHelper.visible = false;
+    p.lp = 0; this.mode = p.fps ? 'walk' : 'player'; this.lightT = 1;
+    this.updatePlayer(0.016); this.onWalkChange && this.onWalkChange(true, p.fps ? 'walk' : 'player');
   };
+  /** Switch between first-person (FPS) and third-person (TPS) without moving. */
+  P.setFps = function (on) {
+    const p = this.player; if (!p.on) return; p.fps = !!on; p.mesh.visible = !p.fps; p.lp = 0;
+    this.mode = p.fps ? 'walk' : 'player'; this.onWalkChange && this.onWalkChange(true, p.fps ? 'walk' : 'player');
+  };
+  P.toggleFps = function () { this.setFps(!this.player.fps); this.say(this.player.fps ? 'First-person view' : 'Third-person view'); };
   P.exitPlayer = function () {
     const p = this.player; if (!p.on) return;
     p.on = false; p.mesh.visible = false; this.controls.enabled = true; this.walk.keys.clear(); this.joy.x = this.joy.y = 0;
@@ -180,30 +200,47 @@ export function installPlayer(V) {
       const rooms = d.rooms.filter(r => !r.ground).sort((a, b) => b.pts.length - a.pts.length);
       p.x = c.cx; p.z = c.cz; p.face = p.yaw = Math.PI;
     }
-    p.y = 0; p.vy = 0; p.pitch = 0.42; p.dist = 4.8;
-    const q = this.collide(p.x, p.z, 0.22); p.x = q.x; p.z = q.z;
+    p.y = 0; p.vy = 0; p.pitch = 0.42;
+    const q = this.collide(p.x, p.z, 0.18); p.x = q.x; p.z = q.z;
   };
   P.updatePlayer = function (dt) {
-    const p = this.player, k = this.walk.keys;
+    const p = this.player, k = this.walk.keys, clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    // keyboard: ← → turn, R / F look up / down (dragging the mouse does the same)
+    const turn = (k.has('arrowleft') ? 1 : 0) - (k.has('arrowright') ? 1 : 0); if (turn) p.yaw += turn * 1.9 * dt;
+    const look = (k.has('r') ? 1 : 0) - (k.has('f') ? 1 : 0);
+    if (look) { if (p.fps) p.lp = clamp(p.lp + look * 1.2 * dt, -1.3, 1.3); else p.pitch = clamp(p.pitch - look * 1.2 * dt, 0.05, 1.35); }
+    // keyboard: W / S or ↑ ↓ walk, A / D sidestep, Shift runs
     let ix = 0, iy = 0;
     if (k.has('w') || k.has('arrowup')) iy += 1; if (k.has('s') || k.has('arrowdown')) iy -= 1;
-    if (k.has('d') || k.has('arrowright')) ix += 1; if (k.has('a') || k.has('arrowleft')) ix -= 1;
+    if (k.has('d')) ix += 1; if (k.has('a')) ix -= 1;
     ix += this.joy.x; iy += this.joy.y; const m = Math.hypot(ix, iy); if (m > 1) { ix /= m; iy /= m; }
-    if (k.has(' ')) this.jump();
     const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw), rx = -fz, rz = fx, mag = Math.min(1, Math.hypot(ix, iy));
+    let tvx = 0, tvz = 0;
     if (mag > 0.05) {
-      const sp = (k.has('shift') || this.run ? 4.6 : 2.4) * mag, mx = fx * iy + rx * ix, mz = fz * iy + rz * ix, ml = Math.hypot(mx, mz) || 1;
-      const q = this.collide(p.x + (mx / ml) * sp * dt, p.z + (mz / ml) * sp * dt, 0.22); p.x = q.x; p.z = q.z;
-      const tgt = Math.atan2(mx, mz); let df = tgt - p.face; df = Math.atan2(Math.sin(df), Math.cos(df)); p.face += df * Math.min(1, dt * 12);
-      p.walkT += dt * sp * 3.4; p.amp += (Math.min(1, sp / 2.4) - p.amp) * Math.min(1, dt * 10);
+      const top = (k.has('shift') || this.run ? 4.2 : 2.3) * mag, mx = fx * iy + rx * ix, mz = fz * iy + rz * ix, ml = Math.hypot(mx, mz) || 1;
+      tvx = (mx / ml) * top; tvz = (mz / ml) * top;
+    }
+    const ease = Math.min(1, dt * (mag > 0.05 ? 9 : 13));          // smooth speed up / slow down
+    p.vx = (p.vx || 0) + (tvx - (p.vx || 0)) * ease; p.vz = (p.vz || 0) + (tvz - (p.vz || 0)) * ease;
+    const sp = Math.hypot(p.vx, p.vz);
+    if (sp > 0.02) this.stepMove(p.vx * dt, p.vz * dt); else { p.vx = p.vz = 0; }
+    if (sp > 0.25) {
+      const tgt = Math.atan2(p.vx, p.vz); let df = tgt - p.face; df = Math.atan2(Math.sin(df), Math.cos(df)); p.face += df * Math.min(1, dt * 12);
+      p.walkT += dt * sp * 3.4; p.amp += (Math.min(1, sp / 2.3) - p.amp) * Math.min(1, dt * 10);
     } else p.amp += (0 - p.amp) * Math.min(1, dt * 10);
-    p.vy -= 12 * dt; p.y += p.vy * dt; if (p.y < 0) { p.y = 0; p.vy = 0; }
+    p.y = 0; p.vy = 0;
     const sw = Math.sin(p.walkT) * 0.9 * p.amp;
     if (p.mesh) {
       p.mesh.position.set(p.x, p.y, p.z); p.mesh.rotation.y = p.face;
       this.legL.rotation.x = sw; this.legR.rotation.x = -sw; this.armL.rotation.x = -sw; this.armR.rotation.x = sw;
     }
-    const cp = Math.cos(p.pitch), sp2 = Math.sin(p.pitch), hx = p.x, hy = p.y + 1.45, hz = p.z;
+    const fv = p.fps ? p.fov : 60; if (Math.abs(this.camera.fov - fv) > 0.01) { this.camera.fov = fv; this.camera.updateProjectionMatrix(); }
+    if (p.fps) {
+      const ex = p.x, ey = p.y + 1.55, ez = p.z, cl = Math.cos(p.lp);
+      this.camera.position.set(ex, ey, ez); this.camera.lookAt(ex + Math.sin(p.yaw) * cl, ey + Math.sin(p.lp), ez + Math.cos(p.yaw) * cl);
+      return;
+    }
+    const cp = Math.cos(p.pitch), sp2 = Math.sin(p.pitch), hx = p.x, hy = p.y + 1.15, hz = p.z;
     this.camera.position.set(hx - Math.sin(p.yaw) * cp * p.dist, Math.max(0.35, hy + sp2 * p.dist), hz - Math.cos(p.yaw) * cp * p.dist);
     this.camera.lookAt(hx, hy, hz);
   };

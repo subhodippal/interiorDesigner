@@ -5,6 +5,7 @@ import { FloatRuler } from './floatruler.js';
 import { View3D } from './view3d.js';
 import { UI } from './ui.js';
 import { loadTemplate } from './templates.js';
+import { Home } from './home.js';
 
 const $ = s => document.querySelector(s);
 const store = new Store();
@@ -30,7 +31,7 @@ window.addEventListener('keydown', e => {
   if (typing(e.target)) return;
   const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (store.preview) {
-    if (view3d.walk.on || view3d.player.on) { if (k === 'escape') { view3d.setView('orbit'); ui.syncView(); } else if (k === 'e') { if (!e.repeat) view3d.actNearest(); } else if ('wasd '.includes(k) || k.startsWith('arrow') || k === 'shift') { e.preventDefault(); view3d.keyDown(e); } }
+    if (view3d.walk.on || view3d.player.on) { if (k === 'escape') { view3d.setView('orbit'); ui.syncView(); } else if (k === 'e') { if (!e.repeat) view3d.actNearest(); } else if (k === 'v') { if (!e.repeat) view3d.toggleFps(); ui.syncView(); } else if (/^(Key[WASDRF]|Arrow|Shift)/.test(e.code)) { e.preventDefault(); view3d.keyDown(e); } }
     else if (k === 'escape') ui.setPreview(false);
     else if (k === ' ' && ui.mode !== '3d') { e.preventDefault(); plan.spaceDown = true; }
     return;
@@ -45,7 +46,8 @@ window.addEventListener('keydown', e => {
   if (view3d.walk.on || view3d.player.on) {
     if (k === 'escape') { view3d.setView('orbit'); ui.syncView(); return; }
     if (k === 'e') { if (!e.repeat) view3d.actNearest(); return; }
-    if ('wasd '.includes(k) || k.startsWith('arrow') || k === 'shift') { e.preventDefault(); view3d.keyDown(e); }
+    if (k === 'v') { if (!e.repeat) { view3d.toggleFps(); ui.syncView(); } return; }
+    if (/^(Key[WASDRF]|Arrow|Shift)/.test(e.code)) { e.preventDefault(); view3d.keyDown(e); }
     return;
   }
   if (k === ' ' && ui.mode !== '3d') { e.preventDefault(); plan.spaceDown = true; plan.cv.style.cursor = 'grab'; return; }
@@ -58,6 +60,7 @@ window.addEventListener('keydown', e => {
   }
   const sel = store.sel, o = store.getSel();
   if (k === 'delete' || k === 'backspace') { if (sel) { e.preventDefault(); store.checkpoint(); store.remove(sel.kind, sel.id); } return; }
+  if (k === 'f' && ui.mode === '3d' && sel && sel.kind === 'item') { view3d.focusItem(sel.id); return; }   // close-up of the selected item
   const tools = { v: 'select', w: 'wall', c: 'curve', f: 'fence', g: 'cfence', r: 'room', b: 'rect', m: 'ruler' };
   if (tools[k] && ui.mode !== '3d') { plan.setTool(tools[k]); return; }
   if (!o || sel.kind !== 'item') return;
@@ -67,7 +70,14 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => {
   if (e.key === ' ') { plan.spaceDown = false; plan.cv.style.cursor = plan.tool === 'select' ? 'default' : 'crosshair'; }
-  if (view3d.walk.on) view3d.keyUp(e);
+  view3d.keyUp(e);                       // always: keys must never stay "held" in first / third person
 });
-window.addEventListener('blur', () => view3d.walk.keys.clear());
+window.addEventListener('blur', () => { view3d.walk.keys.clear(); plan.spaceDown = false; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) view3d.walk.keys.clear(); });
 window.addEventListener('beforeunload', () => store.saveLocal());
+
+// ---------- home screen / cloud ----------
+if (!window.__RC_VIEWER) {
+  const home = new Home({ store, ui, plan, view3d }); ui.home = home; window.roomcraft.home = home;
+  await home.boot();
+} else document.getElementById('home').remove();
