@@ -1,0 +1,10 @@
+{
+  "name": "roomcraft",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "3D interior design web app",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

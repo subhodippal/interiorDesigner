@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>RoomCraft – 3D Interior Designer</title>
+<meta name="description" content="Draw floor plans, furnish rooms and walk through them in 3D. Runs entirely in your browser.">
+<link rel="stylesheet" href="css/style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232d8cff'/%3E%3Cpath d='M5 11l7-6 7 6v8H5z' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header id="topbar">
+  <button class="tb-btn drawer-btn" id="btn-side" title="Furniture & finishes"><i data-i="sofa"></i></button>
+  <div class="logo"><svg viewBox="0 0 24 24" width="26" height="26"><rect width="24" height="24" rx="6" fill="#2d8cff"/><path d="M5 11l7-6 7 6v8H5z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg><span>ROOMCRAFT</span></div>
+  <div class="tb-center">
+    <div class="menu" id="menu-file"><button class="tb-btn" data-menu="file"><i data-i="file"></i><span>File</span></button>
+      <div class="menu-pop">
+        <button data-act="new">New project…</button>
+        <button data-act="open">Open project file (.json / .html)…</button>
+        <button data-act="export-html">Save as web page (.html) – view in 3D</button>
+        <button data-act="export-json">Save project file (.json)</button>
+        <hr>
+        <button data-act="export-plan">Export floor plan (PNG)</button>
+        <button data-act="export-3d">Export 3D view (PNG)</button>
+      </div></div>
+    <button class="tb-btn" data-act="save"><i data-i="save"></i><span>Save</span></button>
+    <button class="tb-btn" data-act="undo" id="btn-undo"><i data-i="undo"></i><span>Undo</span></button>
+    <button class="tb-btn" data-act="redo" id="btn-redo"><i data-i="redo"></i><span>Redo</span></button>
+    <div class="menu" id="menu-clear"><button class="tb-btn" data-menu="clear"><i data-i="trash"></i><span>Clear</span></button>
+      <div class="menu-pop">
+        <button data-act="clear-items">Remove all furniture</button>
+        <button data-act="clear-all">Clear everything</button>
+      </div></div>
+    <button class="tb-btn" data-act="export-3d"><i data-i="camera"></i><span>Render</span></button>
+  </div>
+  <div class="tb-right">
+    <button class="tb-btn drawer-btn" id="btn-props" title="Properties of the selected item"><i data-i="paint"></i></button>
+    <button class="tb-btn" data-act="preview" id="btn-preview" title="Preview mode – view only, nothing can be moved"><i data-i="eye"></i><span>Preview</span></button>
+    <div class="viewswitch" id="viewswitch">
+      <button data-mode="2d">2D</button><button data-mode="split" class="on">2D + 3D</button><button data-mode="3d">3D</button>
+    </div>
+    <label class="unit-pick" title="Measurement units">Units <select id="unit-select"></select></label>
+    <span id="saved-hint" class="hint"></span>
+    <button class="tb-btn" data-act="help"><i data-i="help"></i><span>Help</span></button>
+  </div>
+</header>
+
+<div id="app">
+  <nav id="rail">
+    <button data-tab="furniture" class="on" title="Furniture"><i data-i="sofa"></i><span>Furniture</span></button>
+    <button data-tab="build" title="Doors & windows"><i data-i="door"></i><span>Build</span></button>
+    <button data-tab="finish" title="Finishes"><i data-i="paint"></i><span>Finishes</span></button>
+    <button data-tab="templates" title="Layout templates"><i data-i="layout"></i><span>Layouts</span></button>
+  </nav>
+  <aside id="side"></aside>
+
+  <main id="stage" class="mode-split">
+    <section class="pane" id="pane2d">
+      <canvas id="plan"></canvas>
+      <div class="vtools" id="tools">
+        <button data-tool="select" class="on" title="Select (V)"><i data-i="cursor"></i></button>
+        <button data-tool="wall" title="Draw wall (W)"><i data-i="wall"></i></button>
+        <button data-tool="curve" title="Curved wall (C)"><i data-i="curve"></i></button>
+        <button data-tool="fence" title="Balcony fence / grill (F)"><i data-i="fence"></i></button>
+        <button data-tool="cfence" title="Curved fence / grill (G)"><i data-i="cfence"></i></button>
+        <button data-tool="room" title="Draw room by points (R)"><i data-i="poly"></i></button>
+        <button data-tool="rect" title="Draw rectangular room (B)"><i data-i="rect"></i></button>
+        <button data-tool="ruler" title="Measure with a ruler (M)"><i data-i="ruler"></i></button>
+      </div>
+      <div class="bar bar-bl"><span id="status-hint"></span></div>
+      <div class="bar bar-br">
+        <button id="snap-btn" class="on" title="Snap to grid"><i data-i="grid"></i></button>
+        <button id="ruler-btn" title="Floating ruler – drag it over any wall to measure"><i data-i="rulerfl"></i></button>
+        <button id="dim-btn" class="on" title="Show dimensions"><i data-i="ruler"></i></button>
+        <button id="fit-btn" title="Fit to screen"><i data-i="fit"></i></button>
+        <span class="sep"></span>
+        <button id="zoom-out">−</button><span id="zoom-val">60%</span><button id="zoom-in">+</button>
+      </div>
+      <div class="coords" id="coords"></div>
+    </section>
+    <section class="pane" id="pane3d">
+      <div id="three"></div>
+      <div class="bar bar-tl" id="bar3d">
+        <button data-view="orbit" class="on"><i data-i="orbit"></i>Orbit</button>
+        <button data-view="top"><i data-i="top"></i>Top</button>
+        <button data-view="walk"><i data-i="walk"></i>Walk</button>
+        <button data-view="player" title="Third-person player, like Minecraft"><i data-i="walk"></i>Player</button>
+        <button id="opts-btn" title="More view options">⚙</button>
+        <span class="opts"><span class="sep"></span>
+        <label class="sel">Walls
+          <select id="wall-mode"><option value="auto">Auto cut-away</option><option value="full">Solid</option><option value="transparent">Transparent</option><option value="hidden">Hidden</option></select>
+        </label>
+        <label class="chk"><input type="checkbox" id="chk-shadow" checked> Shadows</label>
+        <label class="chk"><input type="checkbox" id="chk-ceil" checked> Ceiling</label>
+        <label class="chk"><input type="checkbox" id="chk-night"> Night</label>
+        <label class="sel">Outside
+          <select id="sel-outside"><option value="grass">Grass</option><option value="grass-dry">Dry grass</option><option value="sand">Sand</option><option value="gravel">Gravel</option><option value="paver">Paving</option><option value="plain">Plain grey</option></select>
+        </label></span>
+      </div>
+      <div class="bar bar-bl" id="walk-hint" hidden></div>
+      <div id="touch-ctl" hidden>
+        <div id="joy"><div id="joy-knob"></div></div>
+        <div class="tc-btns"><button id="tc-act">Use</button><button id="tc-jump">Jump</button><button id="tc-run">Run</button></div>
+      </div>
+    </section>
+  </main>
+  <aside id="props"></aside>
+</div>
+<button id="exit-preview" hidden>👁 Preview mode – view only &nbsp;·&nbsp; <b>Exit</b></button>
+<div id="toast"></div>
+<div id="rotate-hint"><div>📱 <b>Rotate your phone to landscape</b><br>RoomCraft works best sideways.<br><button id="rotate-ok">Continue anyway</button></div></div>
+<div id="modal" hidden></div>
+<input type="file" id="file-input" accept=".json,.html,.htm,application/json,text/html" hidden>
+<noscript><p style="padding:2rem">RoomCraft needs JavaScript enabled.</p></noscript>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
