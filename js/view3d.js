@@ -93,6 +93,7 @@ export class View3D {
     this.host = host; this.store = store;
     this.active = true; this.wallMode = 'auto'; this.mode = 'orbit';
     this.walk = { on: false, yaw: 0, pitch: 0, keys: new Set(), saved: null };
+    this.camKeys = new Set(); this.camBtn = new Set(); this.hover = false;     // free camera: keyboard + on-screen pad (orbit / top views)
     this.showCeiling = true;
 
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -109,7 +110,7 @@ export class View3D {
     const oc = this.controls;
     oc.enableDamping = true; oc.dampingFactor = 0.07;              // glide after letting go
     oc.rotateSpeed = 0.75; oc.zoomSpeed = 0.9; oc.panSpeed = 0.9;
-    oc.screenSpacePanning = true; oc.zoomToCursor = true;          // wheel / pinch zooms toward what you point at
+    oc.screenSpacePanning = true; oc.zoomToCursor = false;         // zoom stays on the middle of the view
     oc.maxPolarAngle = Math.PI / 2 - 0.02; oc.minDistance = 0.5; oc.maxDistance = 90;
 
     this.hemi = new THREE.HemisphereLight(0xffffff, 0x9aa3ad, 1.05); this.scene.add(this.hemi);
@@ -127,7 +128,7 @@ export class View3D {
     this.selHelper = new THREE.BoxHelper(new THREE.Object3D(), 0x2d8cff); this.selHelper.visible = false; this.scene.add(this.selHelper);
     this.ray = new THREE.Raycaster(); this.clock = new THREE.Clock();
 
-    this.bindPointer();
+    this.bindPointer(); this.buildCamPad();
     new ResizeObserver(() => this.resize()).observe(host);
     store.on('change', () => this.sync());
     store.on('select', () => this.updateSelection());
@@ -302,7 +303,56 @@ export class View3D {
   // keys are tracked by physical position (works on any keyboard layout, and Shift never "sticks" a letter)
   keyName(e) { return e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : e.code.startsWith('Arrow') ? e.code.toLowerCase() : e.code.startsWith('Shift') ? 'shift' : e.key.toLowerCase(); }
   keyDown(e) { this.walk.keys.add(this.keyName(e)); }
-  keyUp(e) { this.walk.keys.delete(this.keyName(e)); }
+  keyUp(e) { const n = this.keyName(e); this.walk.keys.delete(n); this.camKeys.delete(n); }
+  /** On-screen camera pad (hold a button): rotate up / down / left / right, and move forward / back / left / right / up / down. */
+  buildCamPad() {
+    const pad = this.camPad = document.createElement('div'); pad.className = 'campad'; pad.setAttribute('aria-label', 'Camera controls');
+    const cluster = (title, cells) => '<div class="cp-group"><div class="cp-grid">' + cells.map(c => c ? '<button type="button" data-k="' + c[0] + '" title="' + c[2] + '">' + c[1] + '</button>' : '<i></i>').join('') + '</div></div>';
+    pad.innerHTML = cluster('', [['pageup', '⤒', 'Up (Page Up)'], ['w', '▲', 'Forward (W)'], ['pagedown', '⤓', 'Down (Page Down)'], ['a', '◀', 'Left (A)'], null, ['d', '▶', 'Right (D)'], null, ['s', '▼', 'Backward (S)'], null]);
+    const press = (b, on) => { this.fly = null; on ? this.camBtn.add(b.dataset.k) : this.camBtn.delete(b.dataset.k); b.classList.toggle('on', on); };
+    pad.addEventListener('pointerdown', e => { const b = e.target.closest('button'); if (!b) return; e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); press(b, true); });
+    for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) pad.addEventListener(ev, e => { const b = e.target.closest('button'); if (b) press(b, false); });
+    pad.addEventListener('pointerdown', e => e.stopPropagation());
+    this.host.appendChild(pad);
+    const el = this.renderer.domElement;
+    el.addEventListener('pointerenter', () => { this.hover = true; }); el.addEventListener('pointerleave', () => { this.hover = false; });
+  }
+  updateCamKeys(dt) {
+    const k = this.camKeys, b = this.camBtn;
+    if (!k.size && !b.size) { if (this._camMoved) { this._camMoved = false; this.recenterPivot(); } return; }
+    this._camMoved = true;
+    const has = n => k.has(n) || b.has(n), fast = k.has('shift') ? 2.2 : 1, cam = this.camera, tgt = this.controls.target;
+    const turn = (has('arrowright') ? 1 : 0) - (has('arrowleft') ? 1 : 0), tilt = (has('arrowdown') ? 1 : 0) - (has('arrowup') ? 1 : 0);
+    if (turn || tilt) {                                              // orbit around the point you are looking at
+      const off = cam.position.clone().sub(tgt), sph = new THREE.Spherical().setFromVector3(off);
+      sph.theta += turn * 1.5 * dt * fast; sph.phi = Math.max(0.04, Math.min(this.controls.maxPolarAngle, sph.phi + tilt * 1.1 * dt * fast));
+      off.setFromSpherical(sph); cam.position.copy(tgt).add(off);
+    }
+    const fwd = (has('w') ? 1 : 0) - (has('s') ? 1 : 0), side = (has('d') ? 1 : 0) - (has('a') ? 1 : 0), rise = (has('pageup') ? 1 : 0) - (has('pagedown') ? 1 : 0);
+    if (fwd || side || rise) {                                       // travel: the camera and its target move together
+      const dir = tgt.clone().sub(cam.position); dir.y = 0;
+      if (dir.lengthSq() < 1e-10) dir.set(0, 0, -1).applyQuaternion(cam.quaternion).setY(0);
+      dir.normalize(); const right = new THREE.Vector3(-dir.z, 0, dir.x);
+      const spd = Math.max(1.5, Math.min(12, cam.position.distanceTo(tgt) * 0.6)) * fast * dt;
+      const mv = dir.multiplyScalar(fwd * spd).addScaledVector(right, side * spd); mv.y += rise * spd;
+      if (cam.position.y + mv.y < 0.2) mv.y = 0.2 - cam.position.y; if (tgt.y + mv.y < 0) mv.y = -tgt.y;
+      cam.position.add(mv); tgt.add(mv);
+    }
+  }
+  /** Make the point in the middle of the screen the pivot for rotating: the view does not change, but dragging
+   *  now always turns the scene around whatever you see at the centre (after moving, panning or zooming). */
+  recenterPivot() {
+    if (this.walk.on || this.player.on || this.fly) return;
+    this.ray.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    const objs = [...this.itemsG.children, ...this.floors.children];
+    for (const r of this.wallRecs) if (!r.faded && r.grp.visible) objs.push(r.grp);
+    const hit = this.ray.intersectObjects(objs, true)[0];
+    let p = hit ? hit.point : null;
+    if (!p) { p = new THREE.Vector3(); if (!this.ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.4), p)) return; }
+    const d = p.distanceTo(this.camera.position);
+    if (d < 0.9 || d > 100) return;
+    this.controls.target.copy(p);
+  }
   /** Fly the orbit camera smoothly to a close-up of one piece of furniture. */
   focusItem(id) {
     const rec = this.itemMap.get(id); if (!rec || this.walk.on || this.player.on) return;
@@ -338,7 +388,7 @@ export class View3D {
     const el = this.renderer.domElement;
     this.ptrs = new Map(); this.lastTap = { t: 0, x: 0, y: 0 };
     this.zoomPlayer = k => { const p = this.player; if (p.fps) p.fov = Math.max(22, Math.min(95, p.fov * k)); else p.dist = Math.max(1.4, Math.min(16, p.dist * k)); };
-    el.addEventListener('wheel', () => { this.fly = null; }, { passive: true });
+    el.addEventListener('wheel', () => { this.fly = null; clearTimeout(this._wt); this._wt = setTimeout(() => this.recenterPivot(), 160); }, { passive: true });
     el.addEventListener('wheel', e => { if (this.player.on) { e.preventDefault(); this.zoomPlayer(Math.exp(e.deltaY * 0.001)); } }, { passive: false });
     el.addEventListener('dblclick', e => {                          // double-click a piece of furniture: fly in for a close look
       if (this.walk.on || this.player.on || this.store.preview) return;
@@ -346,6 +396,7 @@ export class View3D {
     });
     el.addEventListener('pointerdown', e => {
       this.fly = null;                                               // grabbing the view cancels a camera flight
+      if (!this.walk.on && !this.player.on) this.recenterPivot();    // rotate around what is in the middle of the screen
       if (e.button !== 0) return;
       this.down = { x: e.clientX, y: e.clientY };
       this.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -464,8 +515,10 @@ export class View3D {
         this.controls.target.lerpVectors(f.fromT, f.toT, k); this.camera.position.lerpVectors(f.fromP, f.toP, k);
         if (f.t >= 1) this.fly = null;
       }
+      this.updateCamKeys(dt);
       this.controls.update();
     }
+    if (this.camPad) { const show = !this.walk.on && !this.player.on; if (this.camPad.hidden === show) this.camPad.hidden = !show; }
     this.updateWalls(dt); this.animateOpenings(dt); this.updatePower(dt);
     if (this.selHelper.visible && this.selObj) this.selHelper.setFromObject(this.selObj);
     this.renderer.render(this.scene, this.camera);

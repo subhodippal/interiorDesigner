@@ -122,6 +122,7 @@ export class UI {
     $('#fit-btn').addEventListener('click', () => this.plan.fit());
     $('#zoom-in').addEventListener('click', () => this.plan.zoom(1.25));
     $('#exit-preview').addEventListener('click', () => this.setPreview(false));
+    const hudBtn = $('#hud-toggle'); if (hudBtn) hudBtn.addEventListener('click', () => document.body.classList.toggle('show-hud'));
     $('#zoom-out').addEventListener('click', () => this.plan.zoom(0.8));
     $('#file-input').addEventListener('change', async e => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -155,7 +156,7 @@ export class UI {
     if (!on && this.store.readonly) return this.toast('View-only project – ask the owner for edit access');
     const st = this.store; st.preview = !!on; st.select(null);
     if (on) { this.plan.setTool('select'); this.plan.draft = null; }
-    document.body.classList.toggle('preview', !!on);
+    document.body.classList.toggle('preview', !!on); document.body.classList.remove('show-hud');
     $('#exit-preview').hidden = !on;
     requestAnimationFrame(() => { this.plan.resize(); this.view3d.resize(); this.plan.fit(); this.plan.dirty = true; });
     if (on && this.mq && this.mq.matches) { this.setMode('3d'); this.view3d.setView('player'); this.syncView(); }

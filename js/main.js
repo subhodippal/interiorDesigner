@@ -27,8 +27,18 @@ requestAnimationFrame(() => { plan.resize(); plan.fit(); view3d.resize(); view3d
 
 // ---------- keyboard ----------
 const typing = t => /^(input|textarea|select)$/i.test(t.tagName) && t.type !== 'checkbox' && t.type !== 'color';
+// 3D camera keys (orbit / top views): arrows rotate, W A S D move, Page Up / Down rise / lower, Shift = faster.
+// Active in preview, in the 3D-only layout, and over the 3D pane when nothing is selected.
+const camKey = e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || view3d.walk.on || view3d.player.on || !view3d.active) return false;
+  if (!/^(Key[WASD]|Arrow|PageUp|PageDown|Shift)/.test(e.code)) return false;
+  if (!(store.preview || ui.mode === '3d' || (view3d.hover && !store.sel && !store.multi.length))) return false;
+  if (e.code.startsWith('Shift')) { view3d.camKeys.add('shift'); return false; }
+  e.preventDefault(); view3d.fly = null; view3d.camKeys.add(view3d.keyName(e)); return true;
+};
 window.addEventListener('keydown', e => {
   if (typing(e.target)) return;
+  if (camKey(e)) return;
   const k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (store.preview) {
     if (view3d.walk.on || view3d.player.on) { if (k === 'escape') { view3d.setView('orbit'); ui.syncView(); } else if (k === 'e') { if (!e.repeat) view3d.actNearest(); } else if (k === 'v') { if (!e.repeat) view3d.toggleFps(); ui.syncView(); } else if (/^(Key[WASDRF]|Arrow|Shift)/.test(e.code)) { e.preventDefault(); view3d.keyDown(e); } }
@@ -72,8 +82,8 @@ window.addEventListener('keyup', e => {
   if (e.key === ' ') { plan.spaceDown = false; plan.cv.style.cursor = plan.tool === 'select' ? 'default' : 'crosshair'; }
   view3d.keyUp(e);                       // always: keys must never stay "held" in first / third person
 });
-window.addEventListener('blur', () => { view3d.walk.keys.clear(); plan.spaceDown = false; });
-document.addEventListener('visibilitychange', () => { if (document.hidden) view3d.walk.keys.clear(); });
+window.addEventListener('blur', () => { view3d.walk.keys.clear(); view3d.camKeys.clear(); plan.spaceDown = false; });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { view3d.walk.keys.clear(); view3d.camKeys.clear(); } });
 window.addEventListener('beforeunload', () => store.saveLocal());
 
 // ---------- home screen / cloud ----------
